@@ -1,0 +1,42 @@
+name: RouteSphere CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  python-services:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install & Test Route Optimizer
+        run: |
+          pip install -r services/route-optimizer/requirements.txt
+          cd services/route-optimizer && pytest -v
+      - name: Install & Test Tracking Service
+        run: |
+          pip install -r services/tracking-service/requirements.txt
+          cd services/tracking-service && pytest -v
+      - name: Install & Test AI Service
+        run: |
+          pip install -r services/ai-service/requirements.txt
+          cd services/ai-service && pytest -v
+
+  node-workspace:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm install
+      - name: Generate Prisma Client
+        run: npm run prisma:generate
+      - name: TypeScript & Lint Checks
+        run: npm run lint

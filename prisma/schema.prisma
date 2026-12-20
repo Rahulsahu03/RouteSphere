@@ -1,0 +1,734 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector, uuid_ossp(map: "uuid-ossp")]
+}
+
+enum Role {
+  FLEET_ADMIN
+  DISPATCHER
+  DRIVER
+  WAREHOUSE_OPERATOR
+  CUSTOMER
+}
+
+enum ShipmentStatus {
+  CREATED
+  AWAITING_PICKUP
+  AT_WAREHOUSE
+  READY_FOR_DISPATCH
+  ASSIGNED
+  IN_TRANSIT
+  OUT_FOR_DELIVERY
+  DELIVERED
+  DELAYED
+  FAILED
+  CANCELLED
+}
+
+enum Priority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum VehicleStatus {
+  AVAILABLE
+  IN_TRANSIT
+  MAINTENANCE
+  OUT_OF_SERVICE
+}
+
+enum DriverStatus {
+  AVAILABLE
+  ON_DUTY
+  OFF_DUTY
+  SUSPENDED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+model Tenant {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  slug      String   @unique
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships          Membership[]
+  customers            Customer[]
+  drivers              Driver[]
+  vehicles             Vehicle[]
+  warehouses           Warehouse[]
+  shipments            Shipment[]
+  routePlans           RoutePlan[]
+  assignments          DispatchAssignment[]
+  gpsDevices           GPSDevice[]
+  gpsEvents            GPSEvent[]
+  latestPositions      VehicleLatestPosition[]
+  deliveryProofs       DeliveryProof[]
+  maintenanceRecords   MaintenanceRecord[]
+  notifications        Notification[]
+  integrationConfigs   IntegrationConfig[]
+  webhookEvents        WebhookEvent[]
+  auditLogs            AuditLog[]
+  knowledgeDocuments   KnowledgeDocument[]
+  agentExecutions      AgentExecution[]
+  humanApprovals       HumanApproval[]
+  aiRequests           AIRequest[]
+  incidents            Incident[]
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  passwordHash String
+  fullName     String
+  phone        String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  memberships     Membership[]
+  sessions        Session[]
+  driverProfile   Driver?
+  customerProfile Customer?
+  auditLogs       AuditLog[]
+  notifications   Notification[]
+  approvals       HumanApproval[] @relation("ApprovedByUser")
+}
+
+model Membership {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  tenantId  String   @db.Uuid
+  role      Role
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, tenantId])
+  @@index([tenantId, role])
+}
+
+model Session {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @db.Uuid
+  refreshTokenHash String    @unique
+  userAgent        String?
+  ipAddress        String?
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Customer {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  userId    String?  @unique @db.Uuid
+  name      String
+  email     String
+  phone     String
+  company   String?
+  address   String
+  city      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user      User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+  shipments Shipment[]
+
+  @@index([tenantId])
+}
+
+model Driver {
+  id            String       @id @default(uuid()) @db.Uuid
+  tenantId      String       @db.Uuid
+  userId        String?      @unique @db.Uuid
+  fullName      String
+  phone         String
+  licenseNumber String
+  licenseExpiry DateTime
+  status        DriverStatus @default(AVAILABLE)
+  rating        Float        @default(4.8)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  tenant      Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user        User?                @relation(fields: [userId], references: [id], onDelete: SetNull)
+  vehicles    Vehicle[]
+  assignments DispatchAssignment[]
+  routePlans  RoutePlan[]
+
+  @@unique([tenantId, licenseNumber])
+  @@index([tenantId, status])
+}
+
+model Vehicle {
+  id                String        @id @default(uuid()) @db.Uuid
+  tenantId          String        @db.Uuid
+  assignedDriverId  String?       @db.Uuid
+  vehicleNumber     String
+  vehicleType       String
+  loadCapacityKg    Float
+  fuelType          String        @default("Diesel")
+  odometerKm        Float         @default(0)
+  insuranceExpiry   DateTime
+  status            VehicleStatus @default(AVAILABLE)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  tenant             Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  assignedDriver     Driver?                 @relation(fields: [assignedDriverId], references: [id], onDelete: SetNull)
+  assignments        DispatchAssignment[]
+  routePlans         RoutePlan[]
+  gpsDevices         GPSDevice[]
+  gpsEvents          GPSEvent[]
+  latestPosition     VehicleLatestPosition?
+  maintenanceRecords MaintenanceRecord[]
+
+  @@unique([tenantId, vehicleNumber])
+  @@index([tenantId, status])
+}
+
+model Warehouse {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @db.Uuid
+  name          String
+  code          String
+  address       String
+  city          String
+  latitude      Float
+  longitude     Float
+  capacityUnits Int
+  usedUnits     Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  shipments Shipment[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+}
+
+model Shipment {
+  id               String         @id @default(uuid()) @db.Uuid
+  tenantId         String         @db.Uuid
+  customerId       String         @db.Uuid
+  warehouseId      String?        @db.Uuid
+  trackingNumber   String         @unique
+  status           ShipmentStatus @default(CREATED)
+  priority         Priority       @default(NORMAL)
+  pickupAddress    String
+  pickupCity       String
+  pickupLat        Float
+  pickupLng        Float
+  deliveryAddress  String
+  deliveryCity     String
+  deliveryLat      Float
+  deliveryLng      Float
+  weightKg         Float
+  packageCount     Int            @default(1)
+  deliveryWindowStart DateTime?
+  deliveryWindowEnd   DateTime?
+  estimatedArrival DateTime?
+  deliveredAt      DateTime?
+  notes            String?
+  version          Int            @default(1)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  tenant        Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer      Customer                @relation(fields: [customerId], references: [id])
+  warehouse     Warehouse?              @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+  stops         ShipmentStop[]
+  statusHistory ShipmentStatusHistory[]
+  assignments   DispatchAssignment[]
+  routeStops    RouteStop[]
+  deliveryProof DeliveryProof?
+  gpsEvents     GPSEvent[]
+
+  @@index([tenantId, status])
+  @@index([tenantId, customerId])
+  @@index([trackingNumber])
+}
+
+model ShipmentStop {
+  id          String    @id @default(uuid()) @db.Uuid
+  shipmentId  String    @db.Uuid
+  sequence    Int
+  stopType    String
+  address     String
+  latitude    Float
+  longitude   Float
+  arrivedAt   DateTime?
+  departedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  shipment Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  @@index([shipmentId, sequence])
+}
+
+model ShipmentStatusHistory {
+  id          String         @id @default(uuid()) @db.Uuid
+  shipmentId  String         @db.Uuid
+  fromStatus  ShipmentStatus?
+  toStatus    ShipmentStatus
+  changedById String?        @db.Uuid
+  reason      String?
+  createdAt   DateTime       @default(now())
+
+  shipment Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  @@index([shipmentId, createdAt])
+}
+
+model RoutePlan {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @db.Uuid
+  name             String
+  vehicleId        String?  @db.Uuid
+  driverId         String?  @db.Uuid
+  status           String   @default("DRAFT")
+  totalDistanceKm  Float    @default(0)
+  estimatedMins    Float    @default(0)
+  isOptimized      Boolean  @default(false)
+  publishedAt      DateTime?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  tenant  Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  vehicle Vehicle?    @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  driver  Driver?     @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  stops   RouteStop[]
+
+  @@index([tenantId, status])
+}
+
+model RouteStop {
+  id           String   @id @default(uuid()) @db.Uuid
+  routePlanId  String   @db.Uuid
+  shipmentId   String?  @db.Uuid
+  sequence     Int
+  stopType     String
+  address      String
+  latitude     Float
+  longitude    Float
+  demandKg     Float    @default(0)
+  windowStart  DateTime?
+  windowEnd    DateTime?
+  eta          DateTime?
+  completedAt  DateTime?
+
+  routePlan RoutePlan @relation(fields: [routePlanId], references: [id], onDelete: Cascade)
+  shipment  Shipment? @relation(fields: [shipmentId], references: [id], onDelete: SetNull)
+
+  @@index([routePlanId, sequence])
+}
+
+model DispatchAssignment {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  shipmentId     String   @db.Uuid
+  driverId       String   @db.Uuid
+  vehicleId      String   @db.Uuid
+  status         String   @default("ACTIVE")
+  idempotencyKey String?  @unique
+  assignedAt     DateTime @default(now())
+  completedAt    DateTime?
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  shipment Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  driver   Driver   @relation(fields: [driverId], references: [id])
+  vehicle  Vehicle  @relation(fields: [vehicleId], references: [id])
+
+  @@index([tenantId, status])
+  @@index([shipmentId])
+}
+
+model GPSDevice {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
+  vehicleId  String   @db.Uuid
+  deviceCode String   @unique
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+model GPSEvent {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  vehicleId      String   @db.Uuid
+  shipmentId     String?  @db.Uuid
+  eventId        String   @unique
+  latitude       Float
+  longitude      Float
+  speedKmh       Float    @default(0)
+  heading        Float    @default(0)
+  occurredAt     DateTime
+  receivedAt     DateTime @default(now())
+  isAccepted     Boolean  @default(true)
+  rejectionReason String?
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  vehicle  Vehicle   @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  shipment Shipment? @relation(fields: [shipmentId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, vehicleId, occurredAt])
+  @@index([eventId])
+}
+
+model VehicleLatestPosition {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  vehicleId    String   @unique @db.Uuid
+  latitude     Float
+  longitude    Float
+  speedKmh     Float
+  heading      Float
+  lastEventId  String
+  occurredAt   DateTime
+  updatedAt    DateTime @updatedAt
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+model DeliveryProof {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @db.Uuid
+  shipmentId    String   @unique @db.Uuid
+  receiverName  String
+  signatureData String?
+  photoUrl      String?
+  remarks       String?
+  isFailed      Boolean  @default(false)
+  failureReason String?
+  deliveredAt   DateTime @default(now())
+  createdAt     DateTime @default(now())
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  shipment Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+model MaintenanceRecord {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  vehicleId   String    @db.Uuid
+  serviceType String
+  description String
+  cost        Float     @default(0)
+  status      String    @default("SCHEDULED")
+  scheduledAt DateTime
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, vehicleId])
+}
+
+model Notification {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  userId    String?  @db.Uuid
+  channel   String   @default("IN_APP")
+  title     String
+  message   String
+  isRead    Boolean  @default(false)
+  status    String   @default("PENDING")
+  createdAt DateTime @default(now())
+
+  tenant   Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user     User?                 @relation(fields: [userId], references: [id], onDelete: SetNull)
+  attempts NotificationAttempt[]
+
+  @@index([tenantId, userId, isRead])
+}
+
+model NotificationAttempt {
+  id             String   @id @default(uuid()) @db.Uuid
+  notificationId String   @db.Uuid
+  attemptNumber  Int
+  status         String
+  errorMessage   String?
+  createdAt      DateTime @default(now())
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@index([notificationId])
+}
+
+model IntegrationConfig {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  provider  String
+  isEnabled Boolean  @default(true)
+  config    Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, provider])
+}
+
+model WebhookEvent {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  provider       String
+  eventType      String
+  idempotencyKey String   @unique
+  payload        Json
+  status         String   @default("RECEIVED")
+  createdAt      DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, provider])
+}
+
+model AuditLog {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @db.Uuid
+  userId        String?  @db.Uuid
+  action        String
+  resourceType  String
+  resourceId    String?
+  correlationId String?
+  metadata      Json?
+  createdAt     DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt])
+  @@index([correlationId])
+}
+
+model BackgroundJob {
+  id          String    @id @default(uuid()) @db.Uuid
+  jobType     String
+  payload     Json
+  status      String    @default("QUEUED")
+  attempts    Int       @default(0)
+  lastError   String?
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([status, jobType])
+}
+
+model KnowledgeDocument {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  title       String
+  sourceType  String
+  sourceRef   String
+  accessScope String    @default("ALL")
+  isRevoked   Boolean   @default(false)
+  retentionAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  tenant Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  chunks DocumentChunk[]
+
+  @@index([tenantId, isRevoked])
+}
+
+model DocumentChunk {
+  id         String   @id @default(uuid()) @db.Uuid
+  documentId String   @db.Uuid
+  chunkIndex Int
+  content    String
+  tokenCount Int
+  createdAt  DateTime @default(now())
+
+  document  KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  embedding Embedding?
+
+  @@index([documentId, chunkIndex])
+}
+
+model Embedding {
+  id               String                       @id @default(uuid()) @db.Uuid
+  chunkId          String                       @unique @db.Uuid
+  embeddingVersion String                       @default("v1")
+  vector           Unsupported("vector(384)")
+  createdAt        DateTime                     @default(now())
+
+  chunk DocumentChunk @relation(fields: [chunkId], references: [id], onDelete: Cascade)
+}
+
+model PromptVersion {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  version   String
+  template  String
+  owner     String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@unique([name, version])
+}
+
+model AgentDefinition {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @unique
+  version     String
+  description String
+  allowedTools Json
+  maxSteps    Int      @default(10)
+  createdAt   DateTime @default(now())
+}
+
+model AgentExecution {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @db.Uuid
+  userId        String    @db.Uuid
+  agentName     String
+  status        String    @default("RUNNING")
+  input         Json
+  output        Json?
+  correlationId String?
+  createdAt     DateTime  @default(now())
+  completedAt   DateTime?
+
+  tenant    Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  steps     AgentStep[]
+  toolCalls ToolCall[]
+  approvals HumanApproval[]
+
+  @@index([tenantId, status])
+}
+
+model AgentStep {
+  id          String   @id @default(uuid()) @db.Uuid
+  executionId String   @db.Uuid
+  stepNumber  Int
+  nodeName    String
+  state       Json
+  createdAt   DateTime @default(now())
+
+  execution AgentExecution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+
+  @@index([executionId, stepNumber])
+}
+
+model ToolCall {
+  id          String   @id @default(uuid()) @db.Uuid
+  executionId String   @db.Uuid
+  toolName    String
+  arguments   Json
+  result      Json?
+  status      String
+  latencyMs   Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  execution AgentExecution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+
+  @@index([executionId])
+}
+
+model HumanApproval {
+  id             String         @id @default(uuid()) @db.Uuid
+  tenantId       String         @db.Uuid
+  executionId    String         @db.Uuid
+  proposedAction Json
+  status         ApprovalStatus @default(PENDING)
+  approvedById   String?        @db.Uuid
+  decisionNote   String?
+  decidedAt      DateTime?
+  createdAt      DateTime       @default(now())
+
+  tenant     Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  execution  AgentExecution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+  approvedBy User?          @relation("ApprovedByUser", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, status])
+}
+
+model AIRequest {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @db.Uuid
+  userId        String   @db.Uuid
+  promptVersion String
+  model         String
+  correlationId String
+  status        String
+  latencyMs     Int
+  createdAt     DateTime @default(now())
+
+  tenant Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  usage  AIUsage?
+
+  @@index([tenantId, createdAt])
+}
+
+model AIUsage {
+  id               String   @id @default(uuid()) @db.Uuid
+  aiRequestId      String   @unique @db.Uuid
+  promptTokens     Int      @default(0)
+  completionTokens Int      @default(0)
+  estimatedCostUsd Float    @default(0)
+  createdAt        DateTime @default(now())
+
+  aiRequest AIRequest @relation(fields: [aiRequestId], references: [id], onDelete: Cascade)
+}
+
+model EvaluationResult {
+  id          String   @id @default(uuid()) @db.Uuid
+  datasetName String
+  promptVersion String
+  passRate    Float
+  metrics     Json
+  createdAt   DateTime @default(now())
+}
+
+model Incident {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  title       String
+  severity    String
+  status      String    @default("OPEN")
+  rcaSummary  String?
+  createdAt   DateTime  @default(now())
+  resolvedAt  DateTime?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status])
+}
