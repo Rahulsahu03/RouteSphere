@@ -108,7 +108,7 @@ router.post('/approvals/:id/decide', requireRoles('FLEET_ADMIN', 'DISPATCHER'), 
     }
 
     const approval = await prisma.humanApproval.findFirst({
-      where: { id: req.params.id, tenantId: req.user!.tenantId },
+      where: { id: String(req.params.id), tenantId: req.user!.tenantId },
     });
     if (!approval) throw new AppError(404, 'APPROVAL_NOT_FOUND', 'Approval request not found');
 

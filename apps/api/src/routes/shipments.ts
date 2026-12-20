@@ -159,7 +159,7 @@ router.patch('/:id/status', requireRoles('FLEET_ADMIN', 'DISPATCHER', 'DRIVER', 
     const body = updateShipmentStatusSchema.parse(req.body);
 
     const updated = await prisma.$transaction(async (tx) => {
-      const shipment = await tx.shipment.findFirst({ where: { id: req.params.id, tenantId } });
+      const shipment = await tx.shipment.findFirst({ where: { id: String(req.params.id), tenantId } });
       if (!shipment) throw new AppError(404, 'SHIPMENT_NOT_FOUND', 'Shipment not found');
 
       if (!isValidShipmentTransition(shipment.status as ShipmentStatus, body.status as ShipmentStatus)) {
@@ -214,7 +214,7 @@ router.post('/:id/assign', requireRoles('FLEET_ADMIN', 'DISPATCHER'), async (req
     }
 
     const assignment = await prisma.$transaction(async (tx) => {
-      const shipment = await tx.shipment.findFirst({ where: { id: req.params.id, tenantId } });
+      const shipment = await tx.shipment.findFirst({ where: { id: String(req.params.id), tenantId } });
       if (!shipment) throw new AppError(404, 'SHIPMENT_NOT_FOUND', 'Shipment not found');
 
       const driver = await tx.driver.findFirst({ where: { id: body.driverId, tenantId } });
@@ -268,7 +268,7 @@ router.post('/:id/proof', requireRoles('FLEET_ADMIN', 'DISPATCHER', 'DRIVER'), a
     const body = deliveryProofSchema.parse(req.body);
 
     const proof = await prisma.$transaction(async (tx) => {
-      const shipment = await tx.shipment.findFirst({ where: { id: req.params.id, tenantId } });
+      const shipment = await tx.shipment.findFirst({ where: { id: String(req.params.id), tenantId } });
       if (!shipment) throw new AppError(404, 'SHIPMENT_NOT_FOUND', 'Shipment not found');
 
       const createdProof = await tx.deliveryProof.upsert({
