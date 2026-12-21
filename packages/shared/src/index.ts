@@ -37,14 +37,21 @@ export function isValidShipmentTransition(from: ShipmentStatus, to: ShipmentStat
 }
 
 export class AppError extends Error {
+  public statusCode: number;
+  public code: string;
+  public details?: unknown;
+
   constructor(
-    public statusCode: number,
-    public code: string,
+    statusCode: number,
+    code: string,
     message: string,
-    public details?: unknown
+    details?: unknown
   ) {
     super(message);
     this.name = 'AppError';
+    this.statusCode = statusCode;
+    this.code = code;
+    this.details = details;
   }
 }
 
