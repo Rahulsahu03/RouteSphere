@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "build": "npx prisma generate --schema=../../prisma/schema.prisma && tsc",
+    "build": "npm --prefix ../../packages/shared run build && npm --prefix ../../packages/validation run build && npx prisma generate --schema=../../prisma/schema.prisma && tsc",
     "start": "node dist/server.js",
     "test": "vitest run",
     "lint": "tsc --noEmit"
